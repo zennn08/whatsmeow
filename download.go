@@ -49,8 +49,9 @@ const (
 
 	MediaGroupHistory MediaType = "Group History"
 
-	MediaStickerPack   MediaType = "WhatsApp Sticker Pack Keys"
-	MediaLinkThumbnail MediaType = "WhatsApp Link Thumbnail Keys"
+	MediaStickerPack          MediaType = "WhatsApp Sticker Pack Keys"
+	MediaThumbnailStickerPack MediaType = "WhatsApp Sticker Pack Thumbnail Keys"
+	MediaLinkThumbnail        MediaType = "WhatsApp Link Thumbnail Keys"
 )
 
 // DownloadableMessage represents a protobuf message that contains attachment info.
@@ -123,8 +124,9 @@ var mediaTypeToMMSType = map[MediaType]string{
 
 	MediaGroupHistory: "group-history",
 
-	MediaStickerPack:   "sticker-pack",
-	MediaLinkThumbnail: "thumbnail-link",
+	MediaStickerPack:          "sticker-pack",
+	MediaThumbnailStickerPack: "thumbnail-sticker-pack",
+	MediaLinkThumbnail:        "thumbnail-link",
 }
 
 // DownloadAny loops through the downloadable parts of the given message and downloads the first non-nil item.
