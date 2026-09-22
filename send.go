@@ -1018,33 +1018,6 @@ func getMediaTypeFromMessage(msg *waE2E.Message) string {
 	}
 }
 
-func getButtonTypeFromMessage(msg *waE2E.Message) string {
-	msg = events.UnwrapMessage(msg)
-	switch {
-	case msg.ButtonsMessage != nil:
-		return "buttons"
-	case msg.ListMessage != nil:
-		return "list"
-	default:
-		return ""
-	}
-}
-
-func getButtonAttributes(msg *waE2E.Message) waBinary.Attrs {
-	msg = events.UnwrapMessage(msg)
-	switch {
-	case msg.TemplateMessage != nil:
-		return waBinary.Attrs{}
-	case msg.ListMessage != nil:
-		return waBinary.Attrs{
-			"v":    "2",
-			"type": strings.ToLower(waE2E.ListMessage_ListType_name[int32(msg.ListMessage.GetListType())]),
-		}
-	default:
-		return waBinary.Attrs{}
-	}
-}
-
 const RemoveReactionText = ""
 
 func getEditAttribute(msg *waE2E.Message) types.EditAttribute {
@@ -1177,15 +1150,7 @@ func (cli *Client) getMessageContent(
 		content = append(content, *extraParams.additionalNodes...)
 	}
 
-	// if buttonType := getButtonTypeFromMessage(message); buttonType != "" {
-	// 	content = append(content, waBinary.Node{
-	// 		Tag: "biz",
-	// 		Content: []waBinary.Node{{
-	// 			Tag:   buttonType,
-	// 			Attrs: getButtonAttributes(message),
-	// 		}},
-	// 	})
-	// }
+	// ponytail: <biz> button node sengaja tidak dikirim (fork), lihat commit "fix: remove biz node"
 	return content
 }
 
