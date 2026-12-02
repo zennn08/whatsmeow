@@ -875,6 +875,10 @@ type nodeExtraParams struct {
 	hideDecryptFail bool
 	// deviceMode implements SendRequestExtra.GroupDeviceMode.
 	deviceMode GroupDeviceMode
+	// skdmFilter, kalau diisi, menyaring perangkat yang perlu dienkripsi
+	// SKDM-nya (yang belum punya sender key kita). allDevices tetap utuh
+	// untuk phash.
+	skdmFilter func([]types.JID) []types.JID
 }
 
 type whisperVariant struct {
@@ -944,6 +948,16 @@ func (cli *Client) sendGroup(
 	ciphertext := encrypted.SignedSerialize()
 	timings.GroupEncrypt = time.Since(start)
 
+	// Hanya kiriman normal yang memakai cache SKDM: kiriman terbatas memakai
+	// kunci sekali pakai, dan whisper butuh slot SKDM setiap target.
+	cacheSKDM := !extraParams.hideDecryptFail && len(extraParams.whisperVariants) == 0 && extraParams.deviceMode == GroupDeviceAll
+	keyID := signalSKDMessage.ID()
+	if cacheSKDM {
+		extraParams.skdmFilter = func(devs []types.JID) []types.JID {
+			return cli.skdm.filter(to, keyID, devs)
+		}
+	}
+
 	node, allDevices, err := cli.prepareMessageNode(
 		ctx, to, id, message, participants, skdPlaintext, nil, timings, extraParams,
 	)
@@ -975,6 +989,19 @@ func (cli *Client) sendGroup(
 	timings.Send = time.Since(start)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to send message node: %w", err)
+	}
+	if cacheSKDM {
+		// Hanya perangkat yang benar-benar dienkripsi (yang gagal dilewati
+		// encryptMessageForDevices dan tidak ada di node).
+		var sent []types.JID
+		if pn, ok := node.GetOptionalChildByTag("participants"); ok {
+			for _, child := range pn.GetChildren() {
+				if jid, ok := child.Attrs["jid"].(types.JID); ok {
+					sent = append(sent, jid)
+				}
+			}
+		}
+		cli.skdm.mark(to, keyID, sent)
 	}
 	return phash, data, nil
 }
@@ -1330,9 +1357,13 @@ func (cli *Client) prepareMessageNode(
 		encAttrs["decrypt-fail"] = string(events.DecryptFailHide)
 	}
 
+	encDevices := allDevices
+	if extraParams.skdmFilter != nil {
+		encDevices = extraParams.skdmFilter(allDevices)
+	}
 	start = time.Now()
 	participantNodes, includeIdentity, err := cli.encryptMessageForDevices(
-		ctx, allDevices, id, plaintext, dsmPlaintext, encAttrs,
+		ctx, encDevices, id, plaintext, dsmPlaintext, encAttrs,
 		extraParams.whisperVariants,
 	)
 	timings.PeerEncrypt = time.Since(start)
@@ -1343,12 +1374,16 @@ func (cli *Client) prepareMessageNode(
 		Tag:     "participants",
 		Content: participantNodes,
 	}
+	content := cli.getMessageContent(participantNode, message, attrs, includeIdentity, extraParams)
+	if extraParams.skdmFilter != nil && len(participantNodes) == 0 {
+		// Semua perangkat sudah punya sender key: tanpa node participants,
+		// sama dengan klien resmi/Baileys.
+		content = content[1:]
+	}
 	return &waBinary.Node{
-		Tag:   "message",
-		Attrs: attrs,
-		Content: cli.getMessageContent(
-			participantNode, message, attrs, includeIdentity, extraParams,
-		),
+		Tag:     "message",
+		Attrs:   attrs,
+		Content: content,
 	}, allDevices, nil
 }
 
