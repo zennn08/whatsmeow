@@ -69,6 +69,8 @@ type Client struct {
 
 	socket           *socket.NoiseSocket
 	socketLock       sync.RWMutex
+
+	skdm skdmCache // perangkat yang sudah punya sender key kita, per grup
 	socketWait       chan struct{}
 	handlerQueueWait chan struct{}
 

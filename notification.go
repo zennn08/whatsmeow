@@ -47,6 +47,8 @@ func (cli *Client) handleEncryptNotification(ctx context.Context, node *waBinary
 		if err != nil {
 			cli.Log.Warnf("Failed to delete all sessions of %s from store after identity change: %v", from, err)
 		}
+		alt, _ := cli.Store.GetAltJID(ctx, from.ToNonAD())
+		cli.skdm.forgetUser(from.User, alt.User)
 		ts := node.AttrGetter().UnixTime("t")
 		storageLID := cli.resolveTCTokenStorageLID(ctx, from)
 		pt, err := cli.Store.PrivacyTokens.GetPrivacyToken(ctx, storageLID)
