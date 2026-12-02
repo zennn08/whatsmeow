@@ -109,3 +109,18 @@ func (c *skdmCache) forgetUser(users ...string) {
 		}
 	}
 }
+
+// forgetUserIn membuang catatan user di satu grup saja (retry receipt).
+func (c *skdmCache) forgetUserIn(group types.JID, users ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.groups[group]
+	if e == nil {
+		return
+	}
+	for _, u := range users {
+		if u != "" {
+			delete(e.users, maphash.String(c.seed, u))
+		}
+	}
+}

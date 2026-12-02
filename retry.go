@@ -223,6 +223,13 @@ func (cli *Client) handleRetryReceipt(ctx context.Context, receipt *events.Recei
 	if !ag.OK() {
 		return ag.Error()
 	}
+	if receipt.Chat.Server == types.GroupServer {
+		// Perangkat ini gagal mendekripsi pesan grup kita: kemungkinan sender
+		// key-nya hilang. Lupakan supaya pesan BERIKUTNYA membawa SKDM lagi,
+		// meski pesan yang diminta ini sudah tidak bisa ditemukan.
+		alt, _ := cli.Store.GetAltJID(ctx, receipt.Sender.ToNonAD())
+		cli.skdm.forgetUserIn(receipt.Chat, receipt.Sender.User, alt.User)
+	}
 	msg, err := cli.getMessageForRetry(ctx, receipt, messageID)
 	if err != nil {
 		return err
