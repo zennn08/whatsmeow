@@ -67,10 +67,10 @@ type Client struct {
 	recvLog waLog.Logger
 	sendLog waLog.Logger
 
-	socket           *socket.NoiseSocket
-	socketLock       sync.RWMutex
+	socket     *socket.NoiseSocket
+	socketLock sync.RWMutex
 
-	skdm skdmCache // perangkat yang sudah punya sender key kita, per grup
+	skdm             skdmCache // perangkat yang sudah punya sender key kita, per grup
 	socketWait       chan struct{}
 	handlerQueueWait chan struct{}
 
