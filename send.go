@@ -952,7 +952,13 @@ func (cli *Client) sendGroup(
 	// kunci sekali pakai, dan whisper butuh slot SKDM setiap target.
 	cacheSKDM := !extraParams.hideDecryptFail && len(extraParams.whisperVariants) == 0 && extraParams.deviceMode == GroupDeviceAll
 	keyID := signalSKDMessage.ID()
-	if cacheSKDM {
+	// Reaksi selalu membawa SKDM ke semua perangkat: perangkat yang tanpa
+	// sender key kita membuang reaksi diam-diam (decrypt-fail=hide, tanpa
+	// retry yang memulihkan), beda dengan pesan biasa (3 Des 2026, .react
+	// dan reaksi tunggu tidak muncul di grup).
+	// ponytail: hanya reaksi; perluas kalau jenis hide lain ikut hilang.
+	isReaction := message.GetReactionMessage() != nil || message.GetEncReactionMessage() != nil
+	if cacheSKDM && !isReaction {
 		extraParams.skdmFilter = func(devs []types.JID) []types.JID {
 			return cli.skdm.filter(to, keyID, devs)
 		}
