@@ -1588,6 +1588,17 @@ func (cli *Client) encryptMessageForDevice(
 	}
 	cipher := session.NewCipher(builder, to.SignalAddress())
 	ciphertext, err := cipher.Encrypt(ctx, padMessage(plaintext))
+	if bundle == nil && cli.AutoTrustIdentity && errors.Is(err, signalerror.ErrUntrustedIdentity) {
+		// Sesi tersimpan memegang identitas yang berbeda dari identity store
+		// (mis. sesudah migrasi PN->LID). Tanpa ini perangkat itu dilewati di
+		// SETIAP kirim, selamanya (3 Des 2026: 121x/40 menit ke satu perangkat).
+		// Buang keduanya, ambil prekey baru, mulai sesi baru.
+		cli.Log.Warnf("Session with %s has untrusted identity, clearing and fetching new prekeys", to)
+		err = cli.recreateUntrustedSession(ctx, to, builder)
+		if err == nil {
+			ciphertext, err = cipher.Encrypt(ctx, padMessage(plaintext))
+		}
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("cipher encryption failed: %w", err)
 	}
@@ -1607,4 +1618,22 @@ func (cli *Client) encryptMessageForDevice(
 		Attrs:   encAttrs,
 		Content: ciphertext.Serialize(),
 	}, includeDeviceIdentity, nil
+}
+
+func (cli *Client) recreateUntrustedSession(ctx context.Context, to types.JID, builder *session.Builder) error {
+	if err := cli.clearUntrustedIdentity(ctx, to); err != nil {
+		return fmt.Errorf("failed to clear untrusted identity: %w", err)
+	}
+	keys, err := cli.fetchPreKeys(ctx, []types.JID{to})
+	if err != nil {
+		return fmt.Errorf("failed to fetch prekeys: %w", err)
+	}
+	resp, ok := keys[to]
+	if !ok || resp.bundle == nil {
+		if resp.err != nil {
+			return fmt.Errorf("failed to fetch prekeys: %w", resp.err)
+		}
+		return fmt.Errorf("didn't get prekey bundle for %s", to)
+	}
+	return builder.ProcessBundle(ctx, resp.bundle)
 }
