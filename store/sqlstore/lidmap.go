@@ -200,13 +200,58 @@ func (s *CachedLIDMap) PutLIDMapping(ctx context.Context, lid, pn types.JID) err
 	}
 	s.lidCacheLock.Lock()
 	defer s.lidCacheLock.Unlock()
-	cachedLID, ok := s.pnToLIDCache[pn.User]
-	if ok && cachedLID == lid.User {
+	if s.cachedPair(lid.User, pn.User) {
+		return nil
+	}
+	if err := s.unlockedLoadLIDs(ctx, []string{lid.User}); err != nil {
+		return err
+	}
+	if s.cachedPair(lid.User, pn.User) {
 		return nil
 	}
 	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
 		return s.unlockedPutLIDMapping(ctx, lid, pn)
 	})
+}
+
+// cachedPair: pasangan lid<->pn sudah tercatat di cache, jadi penulisan tidak
+// mengubah apa pun. Panggil dengan lidCacheLock dipegang.
+func (s *CachedLIDMap) cachedPair(lid, pn string) bool {
+	cachedLID, ok := s.pnToLIDCache[pn]
+	return ok && cachedLID == lid
+}
+
+// unlockedLoadLIDs memuat baris yang sudah ada untuk lids ke cache dengan
+// SATU SELECT (lid adalah PK). Tanpa ini, cache yang kosong sesudah restart
+// membuat setiap Put menulis ulang pasangan yang sudah ada di DB
+// (DELETE + INSERT); itu ±27% waktu Postgres produksi (botku.id-core #242).
+// Pasangan yang cocok aman dilewati: pn UNIQUE, jadi baris (lid, pn) yang ada
+// berarti tidak ada baris lain dengan pn itu untuk dihapus.
+// ponytail: cache tetap tanpa batas seperti aslinya (penulisan pun mengisinya);
+// beri LRU kalau RAM replica jadi masalah.
+func (s *CachedLIDMap) unlockedLoadLIDs(ctx context.Context, lids []string) error {
+	if s.cacheFilled || len(lids) == 0 {
+		return nil
+	}
+	var res dbutil.RowIter[store.LIDMapping]
+	if s.db.Dialect == dbutil.Postgres && PostgresArrayWrapper != nil {
+		res = convertLIDRow.NewRowIter(s.db.Query(
+			ctx,
+			`SELECT lid, pn FROM whatsmeow_lid_map WHERE lid = ANY($1)`,
+			PostgresArrayWrapper(lids),
+		))
+	} else {
+		placeholders := make([]string, len(lids))
+		for i := range lids {
+			placeholders[i] = fmt.Sprintf("$%d", i+1)
+		}
+		res = convertLIDRow.NewRowIter(s.db.Query(
+			ctx,
+			fmt.Sprintf(`SELECT lid, pn FROM whatsmeow_lid_map WHERE lid IN (%s)`, strings.Join(placeholders, ",")),
+			exslices.CastToAny(lids)...,
+		))
+	}
+	return s.scanManyLids(res, nil)
 }
 
 func (s *CachedLIDMap) PutManyLIDMappings(ctx context.Context, mappings []store.LIDMapping) error {
@@ -220,13 +265,22 @@ func (s *CachedLIDMap) PutManyLIDMappings(ctx context.Context, mappings []store.
 				Msg("Ignoring invalid entry in PutManyLIDMappings")
 			return true
 		}
-		cachedLID, ok := s.pnToLIDCache[mapping.PN.User]
-		if ok && cachedLID == mapping.LID.User {
-			return true
-		}
-		return false
+		return s.cachedPair(mapping.LID.User, mapping.PN.User)
 	})
 	mappings = exslices.DeduplicateUnsortedOverwrite(mappings)
+	if len(mappings) == 0 {
+		return nil
+	}
+	lids := make([]string, len(mappings))
+	for i, mapping := range mappings {
+		lids[i] = mapping.LID.User
+	}
+	if err := s.unlockedLoadLIDs(ctx, lids); err != nil {
+		return err
+	}
+	mappings = slices.DeleteFunc(mappings, func(mapping store.LIDMapping) bool {
+		return s.cachedPair(mapping.LID.User, mapping.PN.User)
+	})
 	if len(mappings) == 0 {
 		return nil
 	}
